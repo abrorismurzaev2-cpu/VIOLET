@@ -593,8 +593,8 @@
               <a href="#menu" class="btn btn--ghost">Ещё раз меню</a>
             </div>
             <div class="subscribe">
-              <input type="email" id="emailInput" placeholder="Почта — сообщим об открытии" aria-label="Электронная почта">
-              <button class="btn btn--primary btn--sm" id="subscribeBtn" type="button">Сообщить</button>
+              <input type="email" id="emailInput" placeholder="Ваша почта" aria-label="Электронная почта">
+              <button class="btn btn--primary btn--sm" id="subscribeBtn" type="button">Написать в Telegram</button>
             </div>
             <div class="subscribe-msg" id="subscribeMsg" role="status"></div>
           </div>
@@ -850,13 +850,22 @@
       emailInput.focus();
       return;
     }
-    // CountAPI не хранит email. Просто благодарим.
-    // Можно позже подключить Telegram-бота или Google Form.
+
+    // Открываем Telegram с готовым сообщением
+    var message = 'Привет! Хочу получать новости об открытии VIOLET во Фрязино.\n\nМоя почта: ' + value;
+    var tgUrl = 'https://t.me/VIOLEThj?text=' + encodeURIComponent(message);
+
     subscribeMsg.style.color = '';
-    subscribeMsg.textContent = 'Спасибо! Мы сообщим об открытии.';
-    emailInput.value = '';
-    showToast('Подписка принята');
+    subscribeMsg.textContent = 'Открываем Telegram…';
     try { localStorage.setItem('violet_subscribed', value); } catch (e) {}
+
+    // Небольшая задержка, чтобы человек увидел сообщение
+    setTimeout(function () {
+      window.open(tgUrl, '_blank', 'noopener');
+      emailInput.value = '';
+      subscribeMsg.textContent = 'Готово — напишите нам в Telegram';
+      showToast('Открыт Telegram с вашим сообщением');
+    }, 400);
   });
 
   emailInput.addEventListener('keydown', function (e) {

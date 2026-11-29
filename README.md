@@ -4,6 +4,8 @@
 
 **Сайт:** после включения GitHub Pages → `https://abrorismurzaev2-cpu.github.io/VIOLET/`
 
+**Telegram:** [@violetRF](https://t.me/violetRF)
+
 **Таблица с данными:** [VIOLET Data (Google Sheets)](https://docs.google.com/spreadsheets/d/1ox8tMuTInDGqsM-b9dUVCWlxOHKGj9nGFK9MTMWy3Bw/edit)
 
 ---

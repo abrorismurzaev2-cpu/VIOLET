@@ -2,7 +2,7 @@
  * VIOLET — Google Apps Script backend for GitHub Pages
  *
  * ИНСТРУКЦИЯ:
- * 1. Открой таблицу: https://docs.google.com/spreadsheets/d/1ox8tMuTInDGqsM-b9dUVCWlxOHKGj9nGFK9MTMWy3Bw/edit
+ * 1. Открой таблицу: https://docs.google.com/spreadsheets/d/1EZcgFIZNXMJYyEEiy5tvGnT7LEyELoihaCiX75fSU78/edit
  * 2. Расширения → Apps Script
  * 3. Удали весь код по умолчанию и вставь этот файл целиком
  * 4. Сохрани (Ctrl+S)
@@ -20,7 +20,7 @@
  *   Poll:       A=option  | B=count   (строки: coffee, matcha, lemonade, dessert)
  */
 
-var SPREADSHEET_ID = '1ox8tMuTInDGqsM-b9dUVCWlxOHKGj9nGFK9MTMWy3Bw';
+var SPREADSHEET_ID = '1EZcgFIZNXMJYyEEiy5tvGnT7LEyELoihaCiX75fSU78';
 
 function doGet(e) {
   return handleRequest(e, null);

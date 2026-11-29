@@ -2,11 +2,11 @@
 
 **Сайт:** https://abrorismurzaev2-cpu.github.io/VIOLET/  
 **Telegram:** [@violetRF](https://t.me/violetRF)  
-**Таблица:** [VIOLET Data](https://docs.google.com/spreadsheets/d/1ox8tMuTInDGqsM-b9dUVCWlxOHKGj9nGFK9MTMWy3Bw/edit)
+**Таблица:** [VIOLET Data](https://docs.google.com/spreadsheets/d/1EZcgFIZNXMJYyEEiy5tvGnT7LEyELoihaCiX75fSU78/edit)
 
 ## Как подключить Google (один раз, 2 минуты)
 
-1. Открой таблицу: https://docs.google.com/spreadsheets/d/1ox8tMuTInDGqsM-b9dUVCWlxOHKGj9nGFK9MTMWy3Bw/edit
+1. Открой таблицу: https://docs.google.com/spreadsheets/d/1EZcgFIZNXMJYyEEiy5tvGnT7LEyELoihaCiX75fSU78/edit
 2. **Расширения → Apps Script**
 3. Удали весь код и вставь содержимое файла `apps-script.js`
 4. Сохрани (Ctrl+S)

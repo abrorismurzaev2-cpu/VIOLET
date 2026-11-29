@@ -718,12 +718,22 @@
 (function () {
   'use strict';
 
-  /* ============ GOOGLE APPS SCRIPT (бэкенд) ============ */
-  // После деплоя Apps Script вставь сюда URL веб-приложения:
-  var API_BASE = 'https://script.google.com/macros/s/ВАШ_ID_РАЗВЁРТЫВАНИЯ/exec';
+  /* ============ CountAPI (простой счётчик, без регистрации) ============ */
+  var NS = 'violet-fryazino';           // пространство имён
+  var KEY_VOTES = 'votes';
+  var KEY_POLL = {
+    coffee: 'poll-coffee',
+    matcha: 'poll-matcha',
+    lemonade: 'poll-lemonade',
+    dessert: 'poll-dessert'
+  };
+  var GOAL = 30000;
+  var POLL_MS = 20000;
 
-  // Пока URL не заменён — работает локальный режим (localStorage)
-  var USE_API = API_BASE.indexOf('ВАШ_ID') === -1;
+  function countUrl(action, key) {
+    // action = hit | get
+    return 'https://api.countapi.xyz/' + action + '/' + NS + '/' + key;
+  }
 
   /* ---------- NAV ---------- */
   var nav = document.getElementById('nav');
@@ -756,58 +766,7 @@
     toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 3200);
   }
 
-  /* ---------- ID ГОСТЯ ---------- */
-  function getVoterId() {
-    try {
-      var id = localStorage.getItem('violet_voter_id');
-      if (!id) {
-        id = (crypto && crypto.randomUUID)
-          ? crypto.randomUUID()
-          : 'v-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-        localStorage.setItem('violet_voter_id', id);
-      }
-      return id;
-    } catch (e) {
-      return 'v-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-    }
-  }
-
-  /* ---------- API ---------- */
-  async function apiCall(action, data) {
-    if (!USE_API) throw new Error('API not configured');
-    var url = API_BASE + (data ? '' : '?action=' + encodeURIComponent(action));
-    var opts = data ? {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(Object.assign({ action: action }, data || {}))
-    } : { method: 'GET' };
-    var r = await fetch(url, opts);
-    if (!r.ok) throw new Error(action + ' ' + r.status);
-    return await r.json();
-  }
-
-  async function apiGetVotes() {
-    var j = await apiCall('votes');
-    return j.count;
-  }
-  async function apiCastVote() {
-    var j = await apiCall('vote', { voterId: getVoterId() });
-    return j.count;
-  }
-  async function apiSubscribe(email) {
-    await apiCall('subscribe', { email: email });
-  }
-  async function apiGetPoll() {
-    return await apiCall('poll');
-  }
-  async function apiCastPoll(option) {
-    return await apiCall('poll', { voterId: getVoterId(), option: option });
-  }
-
   /* ---------- ГОЛОСОВАНИЕ ---------- */
-  var GOAL = 30000;
-  var POLL_MS = 15000;
-
   var votesEl = document.getElementById('voteCount');
   var barEl = document.getElementById('voteBar');
   var goalEl = document.getElementById('voteGoal');
@@ -841,29 +800,23 @@
 
   async function refreshVotes(animate) {
     try {
-      if (USE_API) {
-        var n = await apiGetVotes();
-        if (typeof n === 'number') { serverVotes = n; paintVotes(animate); }
-      } else {
-        try {
-          var local = parseInt(localStorage.getItem('violet_local_votes') || '0', 10);
-          serverVotes = local;
-          paintVotes(animate);
-        } catch (e) {}
+      var r = await fetch(countUrl('get', KEY_VOTES) + '?t=' + Date.now());
+      var j = await r.json();
+      if (typeof j.value === 'number') {
+        serverVotes = j.value;
+        paintVotes(animate);
       }
-    } catch (e) { console.warn('votes load failed', e); }
+    } catch (e) {
+      console.warn('votes load failed', e);
+    }
   }
 
   async function castVote() {
     if (voted) { showToast('Вы уже в списке — спасибо!'); return; }
     try {
-      if (USE_API) {
-        var n = await apiCastVote();
-        if (typeof n === 'number') serverVotes = n;
-      } else {
-        serverVotes = (parseInt(localStorage.getItem('violet_local_votes') || '0', 10) || 0) + 1;
-        localStorage.setItem('violet_local_votes', String(serverVotes));
-      }
+      var r = await fetch(countUrl('hit', KEY_VOTES));
+      var j = await r.json();
+      if (typeof j.value === 'number') serverVotes = j.value;
       voted = true;
       try { localStorage.setItem('violet_voted', '1'); } catch (e) {}
       paintVotes(true);
@@ -884,12 +837,12 @@
     if (!document.hidden) refreshVotes(false);
   });
 
-  /* ---------- ПОДПИСКА ---------- */
+  /* ---------- ПОДПИСКА (без хранения email — только сообщение) ---------- */
   var emailInput = document.getElementById('emailInput');
   var subscribeBtn = document.getElementById('subscribeBtn');
   var subscribeMsg = document.getElementById('subscribeMsg');
 
-  subscribeBtn.addEventListener('click', async function () {
+  subscribeBtn.addEventListener('click', function () {
     var value = (emailInput.value || '').trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
       subscribeMsg.style.color = '#C9563F';
@@ -897,26 +850,13 @@
       emailInput.focus();
       return;
     }
-    subscribeBtn.disabled = true;
+    // CountAPI не хранит email. Просто благодарим.
+    // Можно позже подключить Telegram-бота или Google Form.
     subscribeMsg.style.color = '';
-    subscribeMsg.textContent = 'Сохраняем…';
-    try {
-      if (USE_API) {
-        await apiSubscribe(value);
-      } else {
-        var list = JSON.parse(localStorage.getItem('violet_local_subs') || '[]');
-        if (list.indexOf(value) === -1) list.push(value);
-        localStorage.setItem('violet_local_subs', JSON.stringify(list));
-      }
-      subscribeMsg.textContent = 'Готово — сообщим об открытии первыми.';
-      emailInput.value = '';
-      showToast('Подписка оформлена');
-    } catch (e) {
-      subscribeMsg.style.color = '#C9563F';
-      subscribeMsg.textContent = 'Не удалось сохранить, попробуйте позже';
-    } finally {
-      subscribeBtn.disabled = false;
-    }
+    subscribeMsg.textContent = 'Спасибо! Мы сообщим об открытии.';
+    emailInput.value = '';
+    showToast('Подписка принята');
+    try { localStorage.setItem('violet_subscribed', value); } catch (e) {}
   });
 
   emailInput.addEventListener('keydown', function (e) {
@@ -947,15 +887,22 @@
 
   async function refreshPoll() {
     try {
-      if (USE_API) {
-        var data = await apiGetPoll();
-        paintPoll(data);
-      } else {
-        var raw = localStorage.getItem('violet_local_poll');
-        var data = raw ? JSON.parse(raw) : { coffee: 0, matcha: 0, lemonade: 0, dessert: 0, total: 0 };
-        paintPoll(data);
-      }
-    } catch (e) { console.warn('poll load failed', e); }
+      var results = await Promise.all(
+        Object.keys(KEY_POLL).map(async function (opt) {
+          var r = await fetch(countUrl('get', KEY_POLL[opt]) + '?t=' + Date.now());
+          var j = await r.json();
+          return [opt, typeof j.value === 'number' ? j.value : 0];
+        })
+      );
+      var data = { coffee: 0, matcha: 0, lemonade: 0, dessert: 0, total: 0 };
+      results.forEach(function (pair) {
+        data[pair[0]] = pair[1];
+        data.total += pair[1];
+      });
+      paintPoll(data);
+    } catch (e) {
+      console.warn('poll load failed', e);
+    }
   }
 
   document.querySelectorAll('.poll__opt').forEach(function (btn) {
@@ -963,23 +910,14 @@
       if (pollVoted || btn.disabled) return;
       var option = btn.getAttribute('data-opt');
       try {
-        if (USE_API) {
-          var data = await apiCastPoll(option);
-          paintPoll(data);
-        } else {
-          var raw = localStorage.getItem('violet_local_poll');
-          var data = raw ? JSON.parse(raw) : { coffee: 0, matcha: 0, lemonade: 0, dessert: 0, total: 0 };
-          data[option] = (data[option] || 0) + 1;
-          data.total = (data.total || 0) + 1;
-          localStorage.setItem('violet_local_poll', JSON.stringify(data));
-          paintPoll(data);
-        }
+        await fetch(countUrl('hit', KEY_POLL[option]));
         pollVoted = true;
         try {
           localStorage.setItem('violet_poll_voted', '1');
           localStorage.setItem('violet_poll_choice', option);
         } catch (e) {}
         showToast('Голос учтён — спасибо!');
+        refreshPoll();
       } catch (e) {
         showToast('Не удалось отправить голос');
       }

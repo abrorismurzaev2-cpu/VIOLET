@@ -718,22 +718,8 @@
 (function () {
   'use strict';
 
-  /* ============ CountAPI (простой счётчик, без регистрации) ============ */
-  var NS = 'violet-fryazino';           // пространство имён
-  var KEY_VOTES = 'votes';
-  var KEY_POLL = {
-    coffee: 'poll-coffee',
-    matcha: 'poll-matcha',
-    lemonade: 'poll-lemonade',
-    dessert: 'poll-dessert'
-  };
   var GOAL = 30000;
-  var POLL_MS = 20000;
-
-  function countUrl(action, key) {
-    // action = hit | get
-    return 'https://api.countapi.xyz/' + action + '/' + NS + '/' + key;
-  }
+  var POLL_MS = 15000;
 
   /* ---------- NAV ---------- */
   var nav = document.getElementById('nav');
@@ -753,7 +739,9 @@
       });
     }, { threshold: 0.12, rootMargin: '0px 0px -60px 0px' });
     revealEls.forEach(function (el) { io.observe(el); });
-  } else { revealEls.forEach(function (el) { el.classList.add('in'); }); }
+  } else {
+    revealEls.forEach(function (el) { el.classList.add('in'); });
+  }
 
   /* ---------- TOAST ---------- */
   var toast = document.getElementById('toast');
@@ -766,22 +754,34 @@
     toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 3200);
   }
 
-  /* ---------- ГОЛОСОВАНИЕ ---------- */
+  /* ---------- LOCAL STORAGE HELPERS ---------- */
+  function lsGet(key, fallback) {
+    try {
+      var v = localStorage.getItem(key);
+      return v === null ? fallback : v;
+    } catch (e) { return fallback; }
+  }
+  function lsSet(key, val) {
+    try { localStorage.setItem(key, val); } catch (e) {}
+  }
+
+  /* ---------- ГОЛОСОВАНИЕ (работает всегда) ---------- */
   var votesEl = document.getElementById('voteCount');
   var barEl = document.getElementById('voteBar');
   var goalEl = document.getElementById('voteGoal');
   var leftEl = document.getElementById('voteLeft');
 
-  var serverVotes = 0;
-  var voted = false;
-  try { voted = localStorage.getItem('violet_voted') === '1'; } catch (e) {}
+  var serverVotes = parseInt(lsGet('violet_local_votes', '0'), 10) || 0;
+  var voted = lsGet('violet_voted', '') === '1';
 
   function markVotedUI() {
     document.querySelectorAll('[data-vote]').forEach(function (btn) {
       btn.classList.add('is-voted');
       btn.disabled = true;
-      var use = btn.querySelector('use'); if (use) use.setAttribute('href', '#i-check');
-      var label = btn.querySelector('span'); if (label) label.textContent = 'Вы в списке гостей';
+      var use = btn.querySelector('use');
+      if (use) use.setAttribute('href', '#i-check');
+      var label = btn.querySelector('span');
+      if (label) label.textContent = 'Вы в списке гостей';
     });
   }
 
@@ -798,46 +798,26 @@
     if (voted) markVotedUI();
   }
 
-  async function refreshVotes(animate) {
-    try {
-      var r = await fetch(countUrl('get', KEY_VOTES) + '?t=' + Date.now());
-      var j = await r.json();
-      if (typeof j.value === 'number') {
-        serverVotes = j.value;
-        paintVotes(animate);
-      }
-    } catch (e) {
-      console.warn('votes load failed', e);
+  function castVote() {
+    if (voted) {
+      showToast('Вы уже в списке — спасибо!');
+      return;
     }
-  }
-
-  async function castVote() {
-    if (voted) { showToast('Вы уже в списке — спасибо!'); return; }
-    try {
-      var r = await fetch(countUrl('hit', KEY_VOTES));
-      var j = await r.json();
-      if (typeof j.value === 'number') serverVotes = j.value;
-      voted = true;
-      try { localStorage.setItem('violet_voted', '1'); } catch (e) {}
-      paintVotes(true);
-      showToast('Спасибо! Вы в списке первых гостей');
-    } catch (e) {
-      console.error(e);
-      showToast('Не удалось отправить голос, попробуйте ещё раз');
-    }
+    serverVotes += 1;
+    lsSet('violet_local_votes', String(serverVotes));
+    voted = true;
+    lsSet('violet_voted', '1');
+    paintVotes(true);
+    showToast('Спасибо! Вы в списке первых гостей');
   }
 
   document.querySelectorAll('[data-vote]').forEach(function (btn) {
     btn.addEventListener('click', castVote);
   });
 
-  refreshVotes(false);
-  setInterval(function () { refreshVotes(false); }, POLL_MS);
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) refreshVotes(false);
-  });
+  paintVotes(false);
 
-  /* ---------- ПОДПИСКА (без хранения email — только сообщение) ---------- */
+  /* ---------- ПОДПИСКА → Telegram ---------- */
   var emailInput = document.getElementById('emailInput');
   var subscribeBtn = document.getElementById('subscribeBtn');
   var subscribeMsg = document.getElementById('subscribeMsg');
@@ -851,21 +831,19 @@
       return;
     }
 
-    // Открываем Telegram с готовым сообщением
     var message = 'Привет! Хочу получать новости об открытии VIOLET во Фрязино.\n\nМоя почта: ' + value;
     var tgUrl = 'https://t.me/VIOLEThj?text=' + encodeURIComponent(message);
 
     subscribeMsg.style.color = '';
     subscribeMsg.textContent = 'Открываем Telegram…';
-    try { localStorage.setItem('violet_subscribed', value); } catch (e) {}
+    lsSet('violet_subscribed', value);
 
-    // Небольшая задержка, чтобы человек увидел сообщение
     setTimeout(function () {
       window.open(tgUrl, '_blank', 'noopener');
       emailInput.value = '';
       subscribeMsg.textContent = 'Готово — напишите нам в Telegram';
       showToast('Открыт Telegram с вашим сообщением');
-    }, 400);
+    }, 300);
   });
 
   emailInput.addEventListener('keydown', function (e) {
@@ -873,8 +851,15 @@
   });
 
   /* ---------- ОПРОС ---------- */
-  var pollVoted = false;
-  try { pollVoted = localStorage.getItem('violet_poll_voted') === '1'; } catch (e) {}
+  var pollVoted = lsGet('violet_poll_voted', '') === '1';
+
+  function getPollData() {
+    try {
+      return JSON.parse(lsGet('violet_local_poll', '{"coffee":0,"matcha":0,"lemonade":0,"dessert":0,"total":0}'));
+    } catch (e) {
+      return { coffee: 0, matcha: 0, lemonade: 0, dessert: 0, total: 0 };
+    }
+  }
 
   function paintPoll(data) {
     var total = data.total || 1;
@@ -889,52 +874,28 @@
       if (pctEl) pctEl.textContent = pct + '%';
       if (pollVoted) {
         btn.disabled = true;
-        if (localStorage.getItem('violet_poll_choice') === opt) btn.classList.add('is-chosen');
+        if (lsGet('violet_poll_choice', '') === opt) btn.classList.add('is-chosen');
       }
     });
-  }
-
-  async function refreshPoll() {
-    try {
-      var results = await Promise.all(
-        Object.keys(KEY_POLL).map(async function (opt) {
-          var r = await fetch(countUrl('get', KEY_POLL[opt]) + '?t=' + Date.now());
-          var j = await r.json();
-          return [opt, typeof j.value === 'number' ? j.value : 0];
-        })
-      );
-      var data = { coffee: 0, matcha: 0, lemonade: 0, dessert: 0, total: 0 };
-      results.forEach(function (pair) {
-        data[pair[0]] = pair[1];
-        data.total += pair[1];
-      });
-      paintPoll(data);
-    } catch (e) {
-      console.warn('poll load failed', e);
-    }
   }
 
   document.querySelectorAll('.poll__opt').forEach(function (btn) {
-    btn.addEventListener('click', async function () {
+    btn.addEventListener('click', function () {
       if (pollVoted || btn.disabled) return;
       var option = btn.getAttribute('data-opt');
-      try {
-        await fetch(countUrl('hit', KEY_POLL[option]));
-        pollVoted = true;
-        try {
-          localStorage.setItem('violet_poll_voted', '1');
-          localStorage.setItem('violet_poll_choice', option);
-        } catch (e) {}
-        showToast('Голос учтён — спасибо!');
-        refreshPoll();
-      } catch (e) {
-        showToast('Не удалось отправить голос');
-      }
+      var data = getPollData();
+      data[option] = (data[option] || 0) + 1;
+      data.total = (data.total || 0) + 1;
+      lsSet('violet_local_poll', JSON.stringify(data));
+      pollVoted = true;
+      lsSet('violet_poll_voted', '1');
+      lsSet('violet_poll_choice', option);
+      paintPoll(data);
+      showToast('Голос учтён — спасибо!');
     });
   });
 
-  refreshPoll();
-  setInterval(refreshPoll, POLL_MS);
+  paintPoll(getPollData());
 
   /* ---------- КОНСТРУКТОР ---------- */
   var state = {

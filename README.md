@@ -2,54 +2,66 @@
 
 Лендинг будущего бара кофе, матчи и десертов во Фрязино.
 
-**Сайт:** после включения GitHub Pages → `https://abrorismurzaev2-cpu.github.io/VIOLET/`
-
+**Сайт:** https://abrorismurzaev2-cpu.github.io/VIOLET/  
 **Telegram:** [@violetRF](https://t.me/violetRF)
 
-**Таблица с данными:** [VIOLET Data (Google Sheets)](https://docs.google.com/spreadsheets/d/1ox8tMuTInDGqsM-b9dUVCWlxOHKGj9nGFK9MTMWy3Bw/edit)
+---
+
+## Как это работает (всё внутри GitHub, без Google)
+
+| Что | Где хранится |
+|-----|--------------|
+| Счётчик голосов «Я приду» | `data.json` → `votesCount` + список `voters` |
+| Опрос «что закажете» | `data.json` → `poll` |
+| Подписки (email) | GitHub Issues с меткой `subscribe` (email не публикуется в data.json) |
+
+### Как голосуют люди
+
+1. На сайте нажимают «Я приду» / выбирают пункт опроса / вводят почту.
+2. Открывается страница создания **GitHub Issue** с уже заполненным текстом.
+3. Пользователь нажимает **Submit new issue** (нужен бесплатный аккаунт GitHub).
+4. **GitHub Action** автоматически:
+   - читает Issue
+   - обновляет `data.json`
+   - закрывает Issue
+5. Через ~30–60 секунд счётчик на сайте обновляется у всех.
+
+### Файлы
+
+- `index.html` — сайт
+- `data.json` — живые данные (счётчики)
+- `.github/workflows/process-votes.yml` — бот, который обрабатывает Issues
 
 ---
 
-## Как подключить Google Sheets (чтобы голоса и подписки сохранялись)
+## Включение GitHub Pages
 
-1. Открой таблицу по ссылке выше.
-2. **Расширения → Apps Script**.
-3. Удали код по умолчанию и вставь содержимое файла `apps-script.js`.
-4. Сохрани проект (Ctrl+S / Cmd+S).
-5. **Развернуть → Новое развёртывание**:
-   - Тип: **Веб-приложение**
-   - Описание: `VIOLET API`
-   - Выполнять от имени: **Меня**
-   - У кого есть доступ: **Все**
-6. Нажми **Развернуть**, разреши доступ Google-аккаунту.
-7. Скопируй **URL веб-приложения** (вида `https://script.google.com/macros/s/XXXX/exec`).
-8. Открой `index.html` в репозитории, найди строку:
-   ```js
-   var API_BASE = 'https://script.google.com/macros/s/ВАШ_ID_РАЗВЁРТЫВАНИЯ/exec';
-   ```
-   Замени на свой URL.
-9. Закоммить и запушь изменения.
-10. Готово — голоса, опрос и подписки будут писаться в Google Sheets, а счётчик на сайте обновляться.
+1. Репозиторий → **Settings → Pages**
+2. Source: **Deploy from a branch**
+3. Branch: `main`, folder: `/ (root)`
+4. Save
 
-### Листы в таблице (создаются автоматически скриптом)
-
-| Лист         | Колонки                          | Назначение              |
-|--------------|----------------------------------|-------------------------|
-| Votes        | voterId, timestamp, pollOption   | Уникальные «Я приду»    |
-| Subscribers  | email, timestamp                 | Подписки на открытие    |
-| Poll         | option, count                    | Опрос «что закажете»    |
+Сайт будет здесь: **https://abrorismurzaev2-cpu.github.io/VIOLET/**
 
 ---
 
-## GitHub Pages
+## Первая настройка (один раз)
 
-1. Зайди в репозиторий → **Settings → Pages**.
-2. Source: **Deploy from a branch**.
-3. Branch: `main` / folder: `/ (root)`.
-4. Save. Через 1–2 минуты сайт будет доступен.
+1. Загрузи все файлы в репозиторий (`index.html`, `data.json`, `.github/workflows/...`, README).
+2. Включи GitHub Pages (см. выше).
+3. Создай метки (labels) в репозитории (если их ещё нет):
+   - `vote`
+   - `poll`
+   - `subscribe`
+   
+   (Issues → Labels → New label)
+
+После этого всё работает автоматически.
 
 ---
 
-## Локальный режим
+## Приватность
 
-Пока URL Apps Script не прописан, сайт работает на `localStorage` браузера (голоса и опрос не видны другим пользователям). После подключения API данные становятся общими.
+- Email’ы **не** попадают в публичный `data.json`.
+- Они остаются только внутри Issues (владелец репозитория может их экспортировать).
+- `voterId` — случайный UUID, не связан с личностью человека.

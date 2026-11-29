@@ -1,0 +1,119 @@
+name: Process votes & subscriptions
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    if: contains(github.event.issue.labels.*.name, 'vote') || contains(github.event.issue.labels.*.name, 'poll') || contains(github.event.issue.labels.*.name, 'subscribe')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Process issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const issue = context.payload.issue;
+            const body = issue.body || '';
+            const labels = (issue.labels || []).map(l => l.name);
+            const isVote = labels.includes('vote');
+            const isPoll = labels.includes('poll');
+            const isSub = labels.includes('subscribe');
+
+            const get = (key) => {
+              const re = new RegExp('^' + key + '\\s*:\\s*(.+)$', 'mi');
+              const m = body.match(re);
+              return m ? m[1].trim() : '';
+            };
+
+            const voterId = get('voterId') || get('voter_id') || '';
+            const option = get('option') || get('pollOption') || '';
+            const email = get('email') || '';
+
+            let data;
+            try {
+              data = JSON.parse(fs.readFileSync('data.json', 'utf8'));
+            } catch (e) {
+              data = {
+                updated: new Date().toISOString(),
+                votesCount: 0,
+                voters: [],
+                poll: { coffee: 0, matcha: 0, lemonade: 0, dessert: 0 },
+                subscribersCount: 0
+              };
+            }
+
+            let changed = false;
+            let comment = '';
+
+            if (isVote && voterId) {
+              if (!data.voters.includes(voterId)) {
+                data.voters.push(voterId);
+                data.votesCount = data.voters.length;
+                changed = true;
+                comment += `✅ Голос учтён. Сейчас голосов: **${data.votesCount}**\n`;
+              } else {
+                comment += `ℹ️ Этот голос уже был учтён ранее.\n`;
+              }
+            }
+
+            if (isPoll && option && ['coffee','matcha','lemonade','dessert'].includes(option)) {
+              data.pollVoters = data.pollVoters || [];
+              if (voterId && data.pollVoters.includes(voterId)) {
+                comment += `ℹ️ Вы уже голосовали в опросе.\n`;
+              } else {
+                data.poll[option] = (data.poll[option] || 0) + 1;
+                if (voterId) data.pollVoters.push(voterId);
+                changed = true;
+                comment += `✅ Голос в опросе за «${option}» учтён.\n`;
+              }
+            }
+
+            if (isSub && email) {
+              data.subscribersCount = (data.subscribersCount || 0) + 1;
+              changed = true;
+              comment += `✅ Подписка принята. Спасибо!\n`;
+            }
+
+            if (changed) {
+              data.updated = new Date().toISOString();
+              if (data.voters && data.voters.length > 50000) {
+                data.voters = data.voters.slice(-40000);
+                data.votesCount = data.voters.length;
+              }
+              fs.writeFileSync('data.json', JSON.stringify(data, null, 2) + '\n');
+            }
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              body: comment || 'Обработано.'
+            });
+
+            await github.rest.issues.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              state: 'closed'
+            });
+
+      - name: Commit data.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data.json
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore: update votes data from issue #${{ github.event.issue.number }}"
+            git push
+          fi

@@ -28,6 +28,7 @@ jobs:
             const isPoll = labels.includes('poll');
             const isSub = labels.includes('subscribe');
 
+            // Parse simple key: value lines from body
             const get = (key) => {
               const re = new RegExp('^' + key + '\\s*:\\s*(.+)$', 'mi');
               const m = body.match(re);
@@ -66,6 +67,7 @@ jobs:
             }
 
             if (isPoll && option && ['coffee','matcha','lemonade','dessert'].includes(option)) {
+              // Optional: prevent same voter from voting poll multiple times by storing pollVoters
               data.pollVoters = data.pollVoters || [];
               if (voterId && data.pollVoters.includes(voterId)) {
                 comment += `ℹ️ Вы уже голосовали в опросе.\n`;
@@ -78,6 +80,8 @@ jobs:
             }
 
             if (isSub && email) {
+              // We do NOT store emails in the public data.json for privacy.
+              // Just increment counter. Real emails stay in the Issues.
               data.subscribersCount = (data.subscribersCount || 0) + 1;
               changed = true;
               comment += `✅ Подписка принята. Спасибо!\n`;
@@ -85,6 +89,7 @@ jobs:
 
             if (changed) {
               data.updated = new Date().toISOString();
+              // Keep voters list from growing forever (optional safety)
               if (data.voters && data.voters.length > 50000) {
                 data.voters = data.voters.slice(-40000);
                 data.votesCount = data.voters.length;
@@ -92,6 +97,7 @@ jobs:
               fs.writeFileSync('data.json', JSON.stringify(data, null, 2) + '\n');
             }
 
+            // Comment on the issue and close it
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,

@@ -718,17 +718,13 @@
 (function () {
   'use strict';
 
-  /* ============ GOOGLE APPS SCRIPT (бэкенд) ============ */
-  // 1. Открой таблицу: https://docs.google.com/spreadsheets/d/1ox8tMuTInDGqsM-b9dUVCWlxOHKGj9nGFK9MTMWy3Bw
-  // 2. Расширения → Apps Script → вставь код из apps-script.js (или README)
-  // 3. Развернуть → Новое развёртывание → Веб-приложение
-  //    - Выполнять от имени: меня
-  //    - У кого есть доступ: Все
-  // 4. Скопируй URL веб-приложения и вставь сюда:
-  var API_BASE = 'https://script.google.com/macros/s/ВАШ_ID_РАЗВЁРТЫВАНИЯ/exec';
-
-  // Если API_BASE ещё не заменён — сайт работает в локальном режиме (localStorage)
-  var USE_API = API_BASE.indexOf('ВАШ_ID') === -1;
+  /* ============ GITHUB DATA (всё внутри репозитория) ============ */
+  // Данные хранятся в data.json
+  // Голос / опрос / подписка = создание Issue с меткой → GitHub Action обновляет data.json
+  var REPO = 'abrorismurzaev2-cpu/VIOLET';
+  var DATA_URL = 'https://raw.githubusercontent.com/' + REPO + '/main/data.json';
+  var GOAL = 30000;
+  var POLL_MS = 30000;
 
   /* ---------- NAV ---------- */
   var nav = document.getElementById('nav');
@@ -758,7 +754,7 @@
     toastText.textContent = text;
     toast.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 3200);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 3500);
   }
 
   /* ---------- ID ГОСТЯ ---------- */
@@ -777,50 +773,52 @@
     }
   }
 
-  /* ---------- API (Google Apps Script) ---------- */
-  // Apps Script принимает GET ?action=votes|poll
-  // и POST с JSON { action: 'vote'|'subscribe'|'poll', ... }
-  async function apiCall(action, data) {
-    if (!USE_API) throw new Error('API not configured');
-    var url = API_BASE + (data ? '' : '?action=' + encodeURIComponent(action));
-    var opts = data ? {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // для CORS preflight-less
-      body: JSON.stringify(Object.assign({ action: action }, data || {}))
-    } : { method: 'GET' };
-    var r = await fetch(url, opts);
-    if (!r.ok) throw new Error(action + ' ' + r.status);
-    return await r.json();
+  /* ---------- ОТКРЫТИЕ ISSUE ---------- */
+  function openIssue(title, body, labels) {
+    var url = 'https://github.com/' + REPO + '/issues/new'
+      + '?title=' + encodeURIComponent(title)
+      + '&body=' + encodeURIComponent(body)
+      + '&labels=' + encodeURIComponent(labels);
+    window.open(url, '_blank', 'noopener');
   }
 
-  async function apiGetVotes() {
-    var j = await apiCall('votes');
-    return j.count;
-  }
-  async function apiCastVote(pollOption) {
-    var j = await apiCall('vote', { voterId: getVoterId(), pollOption: pollOption || '' });
-    return j.count;
-  }
-  async function apiSubscribe(email) {
-    await apiCall('subscribe', { email: email });
-  }
-  async function apiGetPoll() {
-    return await apiCall('poll');
-  }
-  async function apiCastPoll(option) {
-    return await apiCall('poll', { voterId: getVoterId(), option: option });
+  /* ---------- ЗАГРУЗКА data.json ---------- */
+  var serverVotes = 0;
+  var pollData = { coffee: 0, matcha: 0, lemonade: 0, dessert: 0, total: 0 };
+
+  async function loadData() {
+    try {
+      var r = await fetch(DATA_URL + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('status ' + r.status);
+      var data = await r.json();
+      serverVotes = data.votesCount || (data.voters && data.voters.length) || 0;
+      if (data.poll) {
+        pollData = {
+          coffee: data.poll.coffee || 0,
+          matcha: data.poll.matcha || 0,
+          lemonade: data.poll.lemonade || 0,
+          dessert: data.poll.dessert || 0,
+          total: 0
+        };
+        pollData.total = pollData.coffee + pollData.matcha + pollData.lemonade + pollData.dessert;
+      }
+      paintVotes(false);
+      paintPoll(pollData);
+    } catch (e) {
+      console.warn('data.json load failed', e);
+      // fallback to local
+      try {
+        serverVotes = parseInt(localStorage.getItem('violet_local_votes') || '0', 10) || 0;
+        paintVotes(false);
+      } catch (err) {}
+    }
   }
 
-  /* ---------- ГОЛОСОВАНИЕ ---------- */
-  var GOAL = 30000;
-  var POLL_MS = 20000;
-
+  /* ---------- ГОЛОСОВАНИЕ «Я приду» ---------- */
   var votesEl = document.getElementById('voteCount');
   var barEl = document.getElementById('voteBar');
   var goalEl = document.getElementById('voteGoal');
   var leftEl = document.getElementById('voteLeft');
-
-  var serverVotes = 0;
   var voted = false;
   try { voted = localStorage.getItem('violet_voted') === '1'; } catch (e) {}
 
@@ -846,50 +844,33 @@
     if (voted) markVotedUI();
   }
 
-  async function refreshVotes(animate) {
-    try {
-      if (USE_API) {
-        var n = await apiGetVotes();
-        if (typeof n === 'number') { serverVotes = n; paintVotes(animate); }
-      } else {
-        // локальный режим
-        try {
-          var local = parseInt(localStorage.getItem('violet_local_votes') || '0', 10);
-          serverVotes = local;
-          paintVotes(animate);
-        } catch (e) {}
-      }
-    } catch (e) { console.warn('votes load failed', e); }
-  }
-
-  async function castVote() {
-    if (voted) { showToast('Вы уже в списке — спасибо!'); return; }
-    try {
-      if (USE_API) {
-        var n = await apiCastVote();
-        if (typeof n === 'number') serverVotes = n;
-      } else {
-        serverVotes = (parseInt(localStorage.getItem('violet_local_votes') || '0', 10) || 0) + 1;
-        localStorage.setItem('violet_local_votes', String(serverVotes));
-      }
-      voted = true;
-      try { localStorage.setItem('violet_voted', '1'); } catch (e) {}
-      paintVotes(true);
-      showToast('Спасибо! Вы в списке первых гостей');
-    } catch (e) {
-      console.error(e);
-      showToast('Не удалось отправить голос, попробуйте ещё раз');
+  function castVote() {
+    if (voted) {
+      showToast('Вы уже в списке — спасибо!');
+      return;
     }
+    var voterId = getVoterId();
+    var body = [
+      '### Голос с сайта VIOLET',
+      '',
+      'voterId: ' + voterId,
+      '',
+      '_Не меняйте эти строки — их читает бот._',
+      '',
+      'Просто нажмите **Submit new issue**.'
+    ].join('\n');
+
+    openIssue('Vote: ' + voterId.slice(0, 8), body, 'vote');
+
+    // Оптимистично помечаем локально
+    voted = true;
+    try { localStorage.setItem('violet_voted', '1'); } catch (e) {}
+    markVotedUI();
+    showToast('Откройте Issue и нажмите Submit — голос попадёт в общий счётчик');
   }
 
   document.querySelectorAll('[data-vote]').forEach(function (btn) {
     btn.addEventListener('click', castVote);
-  });
-
-  refreshVotes(false);
-  setInterval(function () { refreshVotes(false); }, POLL_MS);
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) refreshVotes(false);
   });
 
   /* ---------- ПОДПИСКА ---------- */
@@ -897,7 +878,7 @@
   var subscribeBtn = document.getElementById('subscribeBtn');
   var subscribeMsg = document.getElementById('subscribeMsg');
 
-  subscribeBtn.addEventListener('click', async function () {
+  subscribeBtn.addEventListener('click', function () {
     var value = (emailInput.value || '').trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
       subscribeMsg.style.color = '#C9563F';
@@ -905,44 +886,38 @@
       emailInput.focus();
       return;
     }
-    subscribeBtn.disabled = true;
+    var body = [
+      '### Подписка на открытие VIOLET',
+      '',
+      'email: ' + value,
+      '',
+      '_Не меняйте эти строки._',
+      '',
+      'Нажмите **Submit new issue**.'
+    ].join('\n');
+
+    openIssue('Subscribe: ' + value, body, 'subscribe');
     subscribeMsg.style.color = '';
-    subscribeMsg.textContent = 'Сохраняем…';
-    try {
-      if (USE_API) {
-        await apiSubscribe(value);
-      } else {
-        var list = JSON.parse(localStorage.getItem('violet_local_subs') || '[]');
-        if (list.indexOf(value) === -1) list.push(value);
-        localStorage.setItem('violet_local_subs', JSON.stringify(list));
-      }
-      subscribeMsg.textContent = 'Готово — сообщим об открытии первыми.';
-      emailInput.value = '';
-      showToast('Подписка оформлена');
-    } catch (e) {
-      subscribeMsg.style.color = '#C9563F';
-      subscribeMsg.textContent = 'Не удалось сохранить, попробуйте позже';
-    } finally {
-      subscribeBtn.disabled = false;
-    }
+    subscribeMsg.textContent = 'Откройте Issue и нажмите Submit — мы сохраним почту.';
+    emailInput.value = '';
+    showToast('Подтвердите подписку через Issue');
   });
 
   emailInput.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') subscribeBtn.click();
   });
 
-  /* ---------- ОПРОС (poll) ---------- */
+  /* ---------- ОПРОС ---------- */
   var pollVoted = false;
   try { pollVoted = localStorage.getItem('violet_poll_voted') === '1'; } catch (e) {}
 
   function paintPoll(data) {
-    // data = { coffee: n, matcha: n, lemonade: n, dessert: n, total: n }
     var total = data.total || 1;
     ['coffee', 'matcha', 'lemonade', 'dessert'].forEach(function (opt) {
       var btn = document.querySelector('.poll__opt[data-opt="' + opt + '"]');
       if (!btn) return;
       var count = data[opt] || 0;
-      var pct = Math.round((count / total) * 100);
+      var pct = Math.round((count / total) * 100) || 0;
       var fill = btn.querySelector('.poll__fill');
       var pctEl = btn.querySelector('.poll__pct');
       if (fill) fill.style.width = pct + '%';
@@ -954,51 +929,36 @@
     });
   }
 
-  async function refreshPoll() {
-    try {
-      if (USE_API) {
-        var data = await apiGetPoll();
-        paintPoll(data);
-      } else {
-        var raw = localStorage.getItem('violet_local_poll');
-        var data = raw ? JSON.parse(raw) : { coffee: 0, matcha: 0, lemonade: 0, dessert: 0, total: 0 };
-        paintPoll(data);
-      }
-    } catch (e) { console.warn('poll load failed', e); }
-  }
-
   document.querySelectorAll('.poll__opt').forEach(function (btn) {
-    btn.addEventListener('click', async function () {
+    btn.addEventListener('click', function () {
       if (pollVoted || btn.disabled) return;
       var option = btn.getAttribute('data-opt');
+      var voterId = getVoterId();
+      var body = [
+        '### Голос в опросе VIOLET',
+        '',
+        'voterId: ' + voterId,
+        'option: ' + option,
+        '',
+        '_Не меняйте эти строки._',
+        '',
+        'Нажмите **Submit new issue**.'
+      ].join('\n');
+
+      openIssue('Poll: ' + option, body, 'poll');
+
+      pollVoted = true;
       try {
-        if (USE_API) {
-          var data = await apiCastPoll(option);
-          paintPoll(data);
-        } else {
-          var raw = localStorage.getItem('violet_local_poll');
-          var data = raw ? JSON.parse(raw) : { coffee: 0, matcha: 0, lemonade: 0, dessert: 0, total: 0 };
-          data[option] = (data[option] || 0) + 1;
-          data.total = (data.total || 0) + 1;
-          localStorage.setItem('violet_local_poll', JSON.stringify(data));
-          paintPoll(data);
-        }
-        pollVoted = true;
-        try {
-          localStorage.setItem('violet_poll_voted', '1');
-          localStorage.setItem('violet_poll_choice', option);
-        } catch (e) {}
-        showToast('Голос учтён — спасибо!');
-      } catch (e) {
-        showToast('Не удалось отправить голос');
-      }
+        localStorage.setItem('violet_poll_voted', '1');
+        localStorage.setItem('violet_poll_choice', option);
+      } catch (e) {}
+      btn.classList.add('is-chosen');
+      document.querySelectorAll('.poll__opt').forEach(function (b) { b.disabled = true; });
+      showToast('Откройте Issue и нажмите Submit — голос учтётся');
     });
   });
 
-  refreshPoll();
-  setInterval(refreshPoll, POLL_MS);
-
-  /* ---------- КОНСТРУКТОР ---------- */
+  /* ---------- КОНСТРУКТОР НАПИТКА ---------- */
   var state = {
     base: { value: 'coffee', label: 'Кофе', price: 190 },
     milk: { value: 'regular', label: 'обычное молоко', price: 0 },
@@ -1046,6 +1006,13 @@
       e.preventDefault();
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+  });
+
+  /* ---------- СТАРТ ---------- */
+  loadData();
+  setInterval(loadData, POLL_MS);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) loadData();
   });
 
 })();
